@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atacado Flow - Powered by Dorsch</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        * { font-family: 'Inter', sans-serif; }
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fadeInUp { animation: fadeInUp 0.6s ease-out; }
+        .card-elegant { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); border: 1px solid rgba(255,255,255,0.1); }
+        .card-elegant:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0,0,0,0.3); border-color: rgba(255,255,255,0.2); }
+        .bg-dark-gradient { background: linear-gradient(135deg, #1a1a1a 0%, #0a0a0a 100%); }
+        .glass-dark { background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+    </style>
+</head>
+<body class="bg-black text-white">
+    <div id="loading" class="min-h-screen flex items-center justify-center bg-black">
+        <div class="text-center">
+            <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-white mx-auto mb-4"></div>
+            <p class="text-white">Carregando Atacado Flow...</p>
+        </div>
+    </div>
+    <div id="app" style="display:none;"></div>
+
+
+<script>
+    // Teste de compatibilidade
+    console.log('✓ JavaScript funcionando');
+    console.log('✓ Navegador:', navigator.userAgent);
+    
+    // Variáveis globais sem localStorage
+    window.DB_DATA = {
+        campaigns: [],
+        sellers: [],
+        contacts: [],
+        interactions: []
+    };
+
+    // Funções de storage seguras
+    function saveData() {
+        try {
+            localStorage.setItem('atacadoflow-data', JSON.stringify(window.DB_DATA));
+            console.log('✓ Dados salvos');
+            return true;
+        } catch (e) {
+            console.warn('⚠️ localStorage não disponível, usando memória:', e.message);
+            return false;
+        }
+    }
+
+    function loadData() {
+        try {
+            const stored = localStorage.getItem('atacadoflow-data');
+            if (stored) {
+                window.DB_DATA = JSON.parse(stored);
+                console.log('✓ Dados carregados do localStorage');
+                return true;
+            }
+        } catch (e) {
+            console.warn('⚠️ Erro ao carregar localStorage:', e.message);
+        }
+        console.log('✓ Usando dados em memória');
+        return false;
+    }
+
+    // Sistema de DB simplificado
+    const DB = {
+        init() {
+            console.log('📦 Inicializando banco de dados...');
+            loadData();
+            console.log('✓ DB inicializado');
+        },
+
+        save() {
+            saveData();
+        },
+
+        resetAll() {
+            if (confirm('⚠️ Isso vai APAGAR TODOS os dados. Tem certeza?')) {
+                if (confirm('Última confirmação?')) {
+                    window.DB_DATA = { campaigns: [], sellers: [], contacts: [], interactions: [] };
+                    this.save();
+                    alert('✓ Sistema resetado!');
+                    location.reload();
+                }
+            }
+        },
+
+        addSeller(seller) {
+            seller.id = Date.now().toString();
+            window.DB_DATA.sellers.push(seller);
+            this.save();
+            return seller;
+        },
+
+        getCampaignStats(campaignId) {
+            const contacts = window.DB_DATA.contacts.filter(c => c.campaignId === campaignId);
+            const converted = contacts.filter(c => c.status === 'converted');
+            return {
+                total: contacts.length,
+                sent: contacts.filter(c => c.status !== 'pending').length,
+                replied: contacts.filter(c => c.status === 'replied' || c.status === 'converted').length,
+                converted: converted.length,
+                followUp: contacts.filter(c => c.followUpNeeded).length,
+                revenue: converted.reduce((sum, c) => sum + (c.saleValue || 0), 0)
+            };
+        },
+
+        getSellerStats(sellerId) {
+            const contacts = window.DB_DATA.contacts.filter(c => c.sellerId === sellerId);
+            const converted = contacts.filter(c => c.status === 'converted');
+            return {
+                total: contacts.length,
+                sent: contacts.filter(c => c.status !== 'pending').length,
+                replied: contacts.filter(c => c.status === 'replied' || c.status === 'converted').length,
+                converted: converted.length,
+                followUp: contacts.filter(c => c.followUpNeeded).length,
+                revenue: converted.reduce((sum, c) => sum + (c.saleValue || 0), 0)
+            };
+        },
+
+        getFollowUpCount() {
+            const now = Date.now();
+            const twentyFourHours = 24 * 60 * 60 * 1000;
+            
+            let count = 0;
+            window.DB_DATA.contacts.forEach(contact => {
+                if (contact.status === 'sent' && contact.sentAt) {
+                    const timePassed = now - new Date(contact.sentAt).getTime();
+                    if (timePassed >= twentyFourHours) {
+                        contact.followUpNeeded = true;
+                        count++;
+                    }
+                }
+            });
+            
+            return count;
+        }
+    };
+
+    // State
+    const State = {
+        currentView: 'login',
+        currentUser: null
+    };
+
+    // UI Components
+    const UI = {
+        renderLogin() {
+            return `
+                <div class="min-h-screen flex items-center justify-center p-4 bg-dark-gradient">
+                    <div class="relative max-w-md w-full animate-fadeInUp">
+                        <div class="text-center mb-12">
+                            <div class="inline-flex items-center justify-center mb-6">
+                                <svg class="w-16 h-16 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                </svg>
+                            </div>
+                            
+                            <h1 class="text-5xl font-black text-white mb-2 tracking-tight">ATACADO FLOW</h1>
+                            <div class="flex items-center justify-center gap-2 text-gray-400 text-sm font-medium">
+                                <span>Powered by</span>
+                                <span class="text-white font-bold tracking-wider">DORSCH.CO</span>
+                            </div>
+                            <p class="text-gray-500 text-sm mt-4 font-light">Gestão inteligente de vendas no atacado de moda</p>
+                        </div>
+                        
+                        <div class="space-y-4">
+                            <button onclick="goToMarketing()" 
+                                class="w-full glass-dark text-white font-semibold py-5 px-6 rounded-xl transition duration-300 transform hover:scale-[1.02] hover:bg-white/10">
+                                <div class="flex items-center justify-between">
+                                    <span>Marketing & Gestão</span>
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                                    </svg>
+                                </div>
+                            </button>
+                            
+                            ${window.DB_DATA.sellers.length > 0 ? `
+                                <div class="relative py-4">
+                                    <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-gray-800"></div></div>
+                                    <div class="relative flex justify-center"><span class="px-4 bg-black text-gray-600 text-xs font-medium uppercase">Vendedoras</span></div>
+                                </div>
+                                
+                                <div class="space-y-3">
+                                    ${window.DB_DATA.sellers.map(s => `
+                                        <button onclick="goToSeller('${s.id}')" 
+                                            class="w-full glass-dark text-white font-medium py-4 px-6 rounded-xl transition hover:bg-white/10">
+                                            <div class="flex items-center justify-between">
+                                                <div class="text-left">
+                                                    <div class="font-semibold">${s.name}</div>
+                                                    <div class="text-xs text-gray-400">${s.region}</div>
+                                                </div>
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                                                </svg>
+                                            </div>
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            ` : `
+                                <div class="glass-dark p-6 rounded-xl text-center">
+                                    <p class="text-gray-400 text-sm mb-2">Nenhuma vendedora cadastrada</p>
+                                    <p class="text-gray-500 text-xs">Entre como Marketing para cadastrar</p>
+                                </div>
+                            `}
+                        </div>
+                        
+                        <div class="mt-12 text-center">
+                            <p class="text-xs text-gray-600">© 2026 Dorsch Marketing de Moda</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        },
+
+        renderMarketing() {
+            const stats = {
+                active: window.DB_DATA.campaigns.filter(c => c.status === 'active').length,
+                contacts: window.DB_DATA.contacts.length,
+                sent: window.DB_DATA.contacts.filter(c => c.status !== 'pending').length,
+                converted: window.DB_DATA.contacts.filter(c => c.status === 'converted').length,
+                revenue: window.DB_DATA.contacts.filter(c => c.status === 'converted').reduce((sum, c) => sum + (c.saleValue || 0), 0),
+                followUp: DB.getFollowUpCount()
+            };
+
+            const sellers = window.DB_DATA.sellers.map(s => ({
+                ...s,
+                ...DB.getSellerStats(s.id)
+            })).sort((a, b) => b.revenue - a.revenue);
+
+            return `
+                <div class="min-h-screen bg-dark-gradient">
+                    <!-- Header -->
+                    <div class="bg-black border-b border-gray-900">
+                        <div class="max-w-7xl mx-auto px-4">
+                            <div class="flex justify-between items-center h-20">
+                                <div class="flex items-center gap-3">
+                                    <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                    </svg>
+                                    <div>
+                                        <h1 class="text-xl font-black text-white">ATACADO FLOW</h1>
+                                        <p class="text-xs text-gray-500">Marketing</p>
+                                    </div>
+                                </div>
+                                
+                                <div class="flex items-center gap-3">
+                                    ${stats.followUp > 0 ? `
+                                        <div class="bg-red-500/20 border border-red-500/50 text-red-400 px-4 py-2 rounded-lg text-sm font-semibold">
+                                            ${stats.followUp} Follow-up${stats.followUp > 1 ? 's' : ''}
+                                        </div>
+                                    ` : ''}
+                                    <button onclick="showSettings()" class="glass-dark text-white text-sm px-4 py-2 rounded-lg hover:bg-white/10">Configurações</button>
+                                    <button onclick="logout()" class="glass-dark text-white text-sm px-5 py-2 rounded-lg hover:bg-white/10">Sair</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Content -->
+                    <div class="max-w-7xl mx-auto px-4 py-8">
+                        <div class="flex justify-between items-center mb-10">
+                            <div>
+                                <h2 class="text-4xl font-black text-white mb-2">Dashboard</h2>
+                                <p class="text-gray-400">Visão geral do sistema</p>
+                            </div>
+                            <div class="flex gap-3">
+                                ${window.DB_DATA.sellers.length === 0 ? `
+                                    <button onclick="addSeller()" class="bg-white text-black font-bold py-3 px-8 rounded-lg hover:bg-gray-100">
+                                        + Cadastrar Vendedora
+                                    </button>
+                                ` : `
+                                    <button onclick="alert('Em breve!')" class="bg-white text-black font-bold py-3 px-8 rounded-lg hover:bg-gray-100">
+                                        + Nova Campanha
+                                    </button>
+                                `}
+                            </div>
+                        </div>
+
+                        <!-- Stats -->
+                        <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-10">
+                            ${[
+                                { label: 'Campanhas Ativas', value: stats.active },
+                                { label: 'Total Contatos', value: stats.contacts },
+                                { label: 'Enviados', value: stats.sent },
+                                { label: 'Follow-ups', value: stats.followUp },
+                                { label: 'Faturamento', value: `R$ ${stats.revenue.toFixed(2)}` }
+                            ].map(s => `
+                                <div class="glass-dark p-6 rounded-xl">
+                                    <p class="text-gray-400 text-sm mb-1">${s.label}</p>
+                                    <p class="text-3xl font-black text-white">${s.value}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <!-- Vendedoras -->
+                        ${sellers.length > 0 ? `
+                            <div class="glass-dark rounded-xl p-6">
+                                <h3 class="text-2xl font-bold text-white mb-6">Performance por Vendedora</h3>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full">
+                                        <thead>
+                                            <tr class="border-b border-gray-800">
+                                                <th class="text-left text-gray-400 text-sm py-3 px-4">Vendedora</th>
+                                                <th class="text-center text-gray-400 text-sm py-3 px-4">Contatos</th>
+                                                <th class="text-center text-gray-400 text-sm py-3 px-4">Enviados</th>
+                                                <th class="text-center text-gray-400 text-sm py-3 px-4">Conversões</th>
+                                                <th class="text-center text-gray-400 text-sm py-3 px-4">Follow-up</th>
+                                                <th class="text-right text-gray-400 text-sm py-3 px-4">Faturamento</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${sellers.map(s => `
+                                                <tr class="border-b border-gray-800/50 hover:bg-white/5">
+                                                    <td class="py-4 px-4">
+                                                        <div class="font-semibold text-white">${s.name}</div>
+                                                        <div class="text-xs text-gray-500">${s.region}</div>
+                                                    </td>
+                                                    <td class="text-center text-white py-4">${s.total}</td>
+                                                    <td class="text-center text-white py-4">${s.sent}</td>
+                                                    <td class="text-center text-green-400 font-semibold py-4">${s.converted}</td>
+                                                    <td class="text-center py-4">
+                                                        ${s.followUp > 0 ? `<span class="text-red-400 font-bold">${s.followUp}</span>` : '<span class="text-gray-600">-</span>'}
+                                                    </td>
+                                                    <td class="text-right text-white font-bold py-4">R$ ${s.revenue.toFixed(2)}</td>
+                                                </tr>
+                                            `).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }
+    };
+
+    // Funções globais
+    function render() {
+        const app = document.getElementById('app');
+        if (State.currentView === 'login') {
+            app.innerHTML = UI.renderLogin();
+        } else if (State.currentView === 'marketing') {
+            app.innerHTML = UI.renderMarketing();
+        }
+    }
+
+    function goToMarketing() {
+        State.currentView = 'marketing';
+        State.currentUser = { type: 'marketing' };
+        render();
+    }
+
+    function goToSeller(id) {
+        alert('Área da vendedora em desenvolvimento!');
+    }
+
+    function logout() {
+        State.currentView = 'login';
+        State.currentUser = null;
+        render();
+    }
+
+    function showSettings() {
+        const choice = prompt('CONFIGURAÇÕES:\n\n1 - Adicionar Vendedora\n2 - Resetar Sistema\n3 - Cancelar\n\nEscolha:');
+        if (choice === '1') addSeller();
+        if (choice === '2') DB.resetAll();
+    }
+
+    function addSeller() {
+        const name = prompt('Nome da vendedora:');
+        if (!name) return;
+        const phone = prompt('Telefone (com DDD):');
+        if (!phone) return;
+        const region = prompt('Região:');
+        if (!region) return;
+        
+        DB.addSeller({ name, phone, region });
+        alert('✓ Vendedora cadastrada!');
+        render();
+    }
+
+    // Inicialização
+    window.addEventListener('DOMContentLoaded', function() {
+        console.log('🚀 Iniciando Atacado Flow...');
+        
+        try {
+            DB.init();
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('app').style.display = 'block';
+            render();
+            console.log('✓ Sistema carregado com sucesso!');
+        } catch (error) {
+            console.error('❌ Erro ao inicializar:', error);
+            document.getElementById('loading').innerHTML = `
+                <div class="text-center text-white">
+                    <h2 class="text-2xl font-bold mb-4">Erro ao carregar</h2>
+                    <p class="mb-4">${error.message}</p>
+                    <button onclick="location.reload()" class="bg-white text-black px-6 py-3 rounded-lg">
+                        Tentar Novamente
+                    </button>
+                </div>
+            `;
+        }
+    });
+</script>
+
+
+</body>
+</html>
